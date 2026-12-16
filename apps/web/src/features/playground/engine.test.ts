@@ -118,7 +118,7 @@ describe("browser assessment engine", () => {
 
   it("executes aligned, mismatched and missing-evidence release scenarios from actual bytes", async () => {
     const artifactBytes = new TextEncoder().encode(
-      "SupplyLens demo release v1\\npackage=payments-api\\nversion=2.4.1\\n",
+      "SupplyLens demo release v1\npackage=payments-api\nversion=2.4.1\n",
     );
     const digest = await sha256(artifactBytes);
     const sbom = JSON.stringify({
@@ -177,7 +177,7 @@ describe("browser assessment engine", () => {
     const tampered = await assessBrowserInput({
       artifactName: "payments-api-2.4.1.bin",
       artifactBytes: new TextEncoder().encode(
-        "SupplyLens demo release v1\\npackage=payments-api\\nversion=2.4.1\\ntampered\\n",
+        "SupplyLens demo release v1\npackage=payments-api\nversion=2.4.1\ntampered\n",
       ),
       evidence: [
         { id: "sbom-cyclonedx", json: sbom },
