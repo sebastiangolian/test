@@ -116,6 +116,91 @@ describe("browser assessment engine", () => {
     expect(result.rules[0].reasonCode).toBe("ISSUER_AUTHENTICITY_NOT_VERIFIED");
   });
 
+  it("executes aligned, mismatched and missing-evidence release scenarios from actual bytes", async () => {
+    const artifactBytes = new TextEncoder().encode(
+      "SupplyLens demo release v1\\npackage=payments-api\\nversion=2.4.1\\n",
+    );
+    const digest = await sha256(artifactBytes);
+    const sbom = JSON.stringify({
+      bomFormat: "CycloneDX",
+      specVersion: "1.5",
+      version: 1,
+      metadata: {
+        component: {
+          name: "payments-api",
+          version: "2.4.1",
+          hashes: [{ alg: "SHA-256", content: digest.value }],
+        },
+      },
+      components: [{ type: "library", name: "payment-core", version: "4.8.0" }],
+    });
+    const provenance = JSON.stringify({
+      _type: "https://in-toto.io/Statement/v1",
+      subject: [{ name: "payments-api-2.4.1.bin", digest: { sha256: digest.value } }],
+      predicateType: "https://slsa.dev/provenance/v1",
+      predicate: {
+        buildDefinition: { buildType: "https://example.invalid/build" },
+        runDetails: { builder: { id: "https://builder.example" } },
+      },
+    });
+    const policy = {
+      id: "release-baseline",
+      version: "1",
+      rules: [
+        {
+          id: "sbom-required",
+          requirement: "evidence.required" as const,
+          parameters: { kind: "sbom" },
+        },
+        { id: "subject-bound", requirement: "digest.match" as const },
+        { id: "provenance-required", requirement: "provenance.present" as const },
+      ],
+    };
+
+    const aligned = await assessBrowserInput({
+      artifactName: "payments-api-2.4.1.bin",
+      artifactBytes,
+      evidence: [
+        { id: "sbom-cyclonedx", json: sbom },
+        { id: "provenance-slsa", json: provenance },
+      ],
+      policy,
+    });
+    expect(aligned.assessment.policy.status).toBe("passed");
+    expect(aligned.assessment.evidence).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: "sbom-cyclonedx", subject_binding: "passed" }),
+        expect.objectContaining({ id: "provenance-slsa", subject_binding: "passed" }),
+      ]),
+    );
+
+    const tampered = await assessBrowserInput({
+      artifactName: "payments-api-2.4.1.bin",
+      artifactBytes: new TextEncoder().encode(
+        "SupplyLens demo release v1\\npackage=payments-api\\nversion=2.4.1\\ntampered\\n",
+      ),
+      evidence: [
+        { id: "sbom-cyclonedx", json: sbom },
+        { id: "provenance-slsa", json: provenance },
+      ],
+      policy,
+    });
+    expect(tampered.assessment.policy.status).toBe("failed");
+    expect(tampered.assessment.policy.rules.find((rule) => rule.id === "subject-bound")?.status)
+      .toBe("failed");
+
+    const missing = await assessBrowserInput({
+      artifactName: "payments-api-2.4.1.bin",
+      artifactBytes,
+      evidence: [{ id: "sbom-cyclonedx", json: sbom }],
+      policy,
+    });
+    expect(missing.assessment.policy.status).toBe("missing");
+    expect(
+      missing.assessment.policy.rules.find((rule) => rule.id === "provenance-required")?.status,
+    ).toBe("missing");
+  });
+
   it("creates a deterministic browser report with crypto limitation", async () => {
     const input = {
       artifactName: "artifact.bin",
