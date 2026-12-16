@@ -38,9 +38,9 @@ The implementation must preserve these independent outcomes: `verified`, `passed
 | NFR-017 | CLI/API parity | Equivalent native inputs through CLI and API produce byte-identical canonical assessment payloads. | Cross-entrypoint contract test |
 | NFR-018 | Browser truthfulness | Every browser report declares browser/demo execution mode and marks native-only cryptographic checks as not checked/simulated/unsupported; it must never emit a native `verified` signature result. | Browser E2E and report-schema assertions |
 | NFR-019 | No-credential usability | Main Pages journey (select/edit artifact, provide evidence, evaluate policy, export JSON) succeeds with no account, API key or backend. | Clean-browser E2E with backend/network blocked |
-| NFR-020 | Offline behavior | After static assets are cached, the supported browser assessment and report export complete with network disabled. | Playwright offline test |
+| NFR-020 | Offline behavior | After the application has loaded, the supported browser assessment and report export complete with network disabled; no offline-first reload or persistent-cache guarantee is implied. | Playwright offline test |
 | NFR-021 | Accessibility | Core journey is keyboard operable; all controls have accessible names; focus is visible; automated axe scan has zero critical/serious violations on core views. | axe plus keyboard E2E |
-| NFR-022 | Responsive UI | Core playground remains usable at 360 CSS px viewport width without horizontal page overflow. | Playwright viewport assertion |
+| NFR-022 | Responsive UI | Core playground remains usable at 320 CSS px viewport width without horizontal page overflow. | Playwright viewport assertion |
 | NFR-023 | Build reproducibility | CI installs from committed dependency lockfiles and runs the same documented commands as a clean developer checkout. | CI clean install/build |
 | NFR-024 | Documentation | Supported format versions, limitations, trust assumptions, input limits, error/status semantics and execution boundary are documented. | Required-section/document-link checks |
 | NFR-025 | Fixture performance | On a documented reference CI runner, at least 99% of repeated small-fixture assessments complete within 5 seconds for a 10 MiB artifact and three small evidence files. Do not enforce a hard threshold until 10 stable baseline runs exist. | Benchmark trend job; promote to blocking threshold after baseline is established |
@@ -60,8 +60,8 @@ Use a layered test strategy. Tests must exercise public contracts and adversaria
 | Property/fuzz | Input normalization and parser boundaries | Hypothesis properties; bounded fuzz corpus for parser adapters; no uncaught exceptions or hangs | Every PR (bounded corpus); scheduled extended run |
 | Cross-entrypoint | Python API, CLI and optional HTTP API | Same inputs/config produce same canonical report; errors map consistently | Every PR |
 | Browser E2E | Pages playground | Visitor-controlled bytes/evidence/policy; changed bytes alter digest; wrong subject fails binding; JSON export correct | Every PR |
-| Offline/accessibility | Static demo | Offline after cache; keyboard journey; axe scan; responsive width | Every PR |
-| Build/docs | Package and docs | Install, type/lint, build, Markdown/link/diagram checks and required sections | Every PR |
+| Offline/accessibility | Static demo | Assessment and report export after initial asset load with network disabled; keyboard journey; axe scan at six viewports; responsive width; desktop/mobile screenshots uploaded as CI artifacts | Every PR |
+| Build/docs | Package, docs and Pages | Install, type/lint, build; Playwright serves a production build under `/supplylens-preview/` and asserts all entry/style assets use that prefix; Pages workflow builds `/test/` and uploads the static artifact | Every PR / deploy on main |
 
 ### Required fixture taxonomy
 
@@ -204,7 +204,7 @@ CI must use pinned or lockfile-resolved dependencies, least-privilege GitHub Act
 | M4 Sigstore | Valid/tampered signature; identity/issuer/subject mismatch; absent trust roots; unavailable transparency data; fail-closed tests |
 | M5 Policy engine | Rule truth tables; all status combinations; deterministic outcomes; explanations; unknown rules and duplicate IDs rejected |
 | M6 CLI/API | CLI exit-code/output contract; JSON schema; API request/response/error contracts; limits/origin/path tests; CLI/API canonical parity |
-| M7 Pages demo | Visitor input mutation changes SHA-256; evidence mismatch affects policy; export schema-valid demo report; no secrets/backend; offline, accessibility and responsive E2E |
+| M7 Pages demo | Visitor input mutation changes SHA-256; evidence mismatch affects policy; export demo report with browser execution metadata; no external application requests; offline interaction, accessibility and responsive E2E; screenshot artifacts |
 | M8 Hardening/release | Full required CI matrix green; extended fuzz corpus; dependency/security checks; reproducible clean build; deployed Pages smoke test |
 
 ## 11. CI command interface
@@ -267,4 +267,4 @@ The initial repository bootstrap implements a blocking baseline for both maintai
 4. Vitest frontend unit/render smoke tests and pytest Python package/CLI tests.
 5. A production Vite build and Python wheel/source-distribution build.
 
-The individual commands are documented in [frontend development](FRONTEND_DEVELOPMENT.md) and [Python development](PYTHON_DEVELOPMENT.md). CI wiring is intentionally delivered in the dedicated CI implementation step. This bootstrap baseline does not claim that the broader contract, adapter, security, fuzz, offline, accessibility or browser E2E gates in this document have already been implemented.
+The individual commands are documented in [frontend development](FRONTEND_DEVELOPMENT.md) and [Python development](PYTHON_DEVELOPMENT.md). The application CI also runs Playwright browser journeys, request-isolation/offline checks, keyboard navigation, axe scans and responsive viewport checks; it uploads desktop/mobile screenshots and failure diagnostics as a short-lived workflow artifact. The broader contract, adapter, security and fuzz gates remain subject to their own implementation milestones and must not be inferred from the browser checks.

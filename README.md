@@ -77,6 +77,8 @@ Run these commands from the repository root.
 |---|---|
 | `npm run dev` | Start the Vite development server for the web workspace |
 | `npm run preview` | Preview the production web build |
+| `VITE_BASE_PATH=/test/ npm run build:web` | Build the frontend for the repository GitHub Pages subpath |
+| `npx playwright test --config apps/web/playwright.config.ts` | Build and test the production frontend under `/supplylens-preview/` (after installing the pinned Playwright tooling used by CI) |
 | `npm run format` | Apply Prettier and Ruff formatters |
 | `npm run format:check` | Check formatting without modifying files |
 | `npm run lint` | Run ESLint and Ruff |
@@ -110,7 +112,7 @@ Example:
 VITE_APP_NAME="SupplyLens Preview" VITE_BASE_PATH="/preview/" npm run build:web
 ```
 
-The static frontend build is prepared for GitHub Pages through the configurable base path. A Pages deployment workflow is not part of this bootstrap step; deployment wiring belongs to the dedicated publication work. The built app must be served under the configured base path (including when the repository name changes) and does not require a Python server.
+The static frontend build is prepared for GitHub Pages through the configurable base path. The Pages workflow builds the repository project site with `VITE_BASE_PATH=/test/`, uploads only `apps/web/dist`, and deploys after changes reach `main`. The Playwright suite also builds and serves the production app under `/supplylens-preview/` to verify that the entry point and generated assets remain beneath the configured subpath. The workflow deliberately does not change repository Pages settings: before the first deployment, a repository administrator must enable **Settings → Pages → Build and deployment → Source: GitHub Actions**. The built app is static and does not require a Python server.
 
 Do not place secrets in `VITE_*` variables: Vite embeds these values into public client-side assets.
 

@@ -206,6 +206,7 @@ Milestones are ordered by dependency, not by calendar estimate. A milestone is c
 - Add full CI for formatting, lint, type checks, unit/integration/contract tests, browser E2E, documentation and static build.
 - Verify dependency pinning, least-privilege GitHub Actions permissions and release provenance where feasible.
 - Publish installation, supported-format, trust configuration, limitations, threat model and contributor documentation.
+- Build the static Pages artifact with an explicit repository subpath, upload only the frontend distribution and deploy through the GitHub Pages Actions environment; keep the Vite base path configurable and verify production asset URLs in Playwright.
 - Prepare tagged release, sample evidence corpus and public GitHub Pages demo.
 
 **Exit criteria**
