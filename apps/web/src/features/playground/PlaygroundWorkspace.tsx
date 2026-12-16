@@ -1,5 +1,54 @@
 import { useState } from "react";
-import { assessBrowserInput, type BrowserAssessment, type PolicyRule } from "./engine";
+import {
+  assessBrowserInput,
+  type BrowserAssessment,
+  type PolicyRule,
+} from "./engine";
+
+const ARTIFACT_CONTENT =
+  "SupplyLens demo release v1\\npackage=payments-api\\nversion=2.4.1\\n";
+const ARTIFACT_DIGEST =
+  "104d7689080a65960b3566ddcbaacdd3d9b21cbde12179551116c1d481c86bfc";
+
+const DEFAULT_SBOM = JSON.stringify(
+  {
+    bomFormat: "CycloneDX",
+    specVersion: "1.5",
+    version: 1,
+    metadata: {
+      component: {
+        name: "payments-api",
+        version: "2.4.1",
+        hashes: [{ alg: "SHA-256", content: ARTIFACT_DIGEST }],
+      },
+    },
+    components: [
+      { type: "library", name: "payment-core", version: "4.8.0" },
+      { type: "library", name: "http-client", version: "3.2.1" },
+    ],
+  },
+  null,
+  2,
+);
+
+const DEFAULT_PROVENANCE = JSON.stringify(
+  {
+    _type: "https://in-toto.io/Statement/v1",
+    subject: [
+      {
+        name: "payments-api-2.4.1.bin",
+        digest: { sha256: ARTIFACT_DIGEST },
+      },
+    ],
+    predicateType: "https://slsa.dev/provenance/v1",
+    predicate: {
+      buildDefinition: { buildType: "https://example.invalid/build" },
+      runDetails: { builder: { id: "https://builder.example" } },
+    },
+  },
+  null,
+  2,
+);
 
 const DEFAULT_POLICY = JSON.stringify(
   {
@@ -13,26 +62,59 @@ const DEFAULT_POLICY = JSON.stringify(
       },
       { id: "subject-bound", requirement: "digest.match" },
       { id: "provenance-required", requirement: "provenance.present" },
-      {
-        id: "issuer-configured",
-        requirement: "issuer.identity",
-        parameters: { issuer: "https://issuer.example" },
-      },
     ],
   },
   null,
   2,
 );
 
+type Scenario = "aligned" | "digest-mismatch" | "missing-provenance";
+
+const SCENARIOS: Array<{ id: Scenario; label: string; description: string }> = [
+  {
+    id: "aligned",
+    label: "Aligned release",
+    description: "SBOM and SLSA provenance both reference the computed artifact digest.",
+  },
+  {
+    id: "digest-mismatch",
+    label: "Tampered artifact",
+    description: "Changes one artifact byte while retaining the original evidence digests.",
+  },
+  {
+    id: "missing-provenance",
+    label: "Missing provenance",
+    description: "Removes the provenance document so the required-evidence rule is missing.",
+  },
+];
+
 export function PlaygroundWorkspace() {
-  const [artifactName, setArtifactName] = useState("release-artifact.bin");
-  const [artifactText, setArtifactText] = useState("SupplyLens local demo artifact");
+  const [artifactName, setArtifactName] = useState("payments-api-2.4.1.bin");
+  const [artifactText, setArtifactText] = useState(ARTIFACT_CONTENT);
   const [artifactFile, setArtifactFile] = useState<File | null>(null);
-  const [evidenceText, setEvidenceText] = useState("");
+  const [fileInputVersion, setFileInputVersion] = useState(0);
+  const [sbomText, setSbomText] = useState(DEFAULT_SBOM);
+  const [provenanceText, setProvenanceText] = useState(DEFAULT_PROVENANCE);
   const [policyText, setPolicyText] = useState(DEFAULT_POLICY);
+  const [scenario, setScenario] = useState<Scenario>("aligned");
   const [report, setReport] = useState<BrowserAssessment | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+
+  function loadScenario(next: Scenario) {
+    setScenario(next);
+    setArtifactName("payments-api-2.4.1.bin");
+    setArtifactText(
+      next === "digest-mismatch" ? `${ARTIFACT_CONTENT}tampered\\n` : ARTIFACT_CONTENT,
+    );
+    setArtifactFile(null);
+    setFileInputVersion((version) => version + 1);
+    setSbomText(DEFAULT_SBOM);
+    setProvenanceText(next === "missing-provenance" ? "" : DEFAULT_PROVENANCE);
+    setPolicyText(DEFAULT_POLICY);
+    setReport(null);
+    setError("");
+  }
 
   async function runAssessment() {
     setBusy(true);
@@ -52,20 +134,13 @@ export function PlaygroundWorkspace() {
       ) {
         throw new Error("POLICY_DOCUMENT_INVALID");
       }
-      const parsedEvidence: unknown = evidenceText.trim()
-        ? JSON.parse(evidenceText)
-        : [];
-      const evidenceItems = Array.isArray(parsedEvidence)
-        ? parsedEvidence
-        : parsedEvidence === undefined || parsedEvidence === null
-          ? []
-          : [parsedEvidence];
-      const evidence = evidenceItems.map((item, index) => {
-        if (typeof item !== "object" || item === null || Array.isArray(item)) {
-          throw new Error("EVIDENCE_DOCUMENT_INVALID");
-        }
-        return { id: `evidence-${index + 1}`, json: JSON.stringify(item) };
-      });
+
+      const evidence = [
+        ...(sbomText.trim() ? [{ id: "sbom-cyclonedx", json: sbomText }] : []),
+        ...(provenanceText.trim()
+          ? [{ id: "provenance-slsa", json: provenanceText }]
+          : []),
+      ];
       const result = await assessBrowserInput({
         artifactName,
         artifactBytes: artifactFile
@@ -106,10 +181,32 @@ export function PlaygroundWorkspace() {
         <h2 id="playground-title">Explore evidence, not assumptions.</h2>
       </div>
       <p className="workspace-note">
-        Enter an artifact, evidence JSON and a declarative policy. Analysis runs in this
-        browser tab; nothing is uploaded. SHA-256 is real local computation. Signature
-        and issuer authenticity are not verified in this demo.
+        Edit the release artifact, SBOM, provenance and policy, then run the
+        browser assessment. SHA-256, supported-subset parsing, digest matching
+        and policy outcomes are computed from these inputs in this tab. Nothing
+        is uploaded; signature and issuer authenticity are not verified here.
       </p>
+
+      <div className="scenario-picker" aria-label="Release assessment scenarios">
+        <p className="scenario-picker-label">Start with a deterministic scenario</p>
+        <div className="scenario-options">
+          {SCENARIOS.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              className={scenario === item.id ? "scenario-option is-active" : "scenario-option"}
+              aria-pressed={scenario === item.id}
+              onClick={() => loadScenario(item.id)}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+        <p className="scenario-description">
+          {SCENARIOS.find((item) => item.id === scenario)?.description}
+        </p>
+      </div>
+
       <div className="playground-grid">
         <label className="playground-field">
           <span>Artifact name</span>
@@ -122,6 +219,7 @@ export function PlaygroundWorkspace() {
         <label className="playground-field">
           <span>Optional local artifact file (preferred for binary artifacts)</span>
           <input
+            key={fileInputVersion}
             type="file"
             onChange={(event) => {
               const file = event.target.files?.[0] ?? null;
@@ -141,16 +239,24 @@ export function PlaygroundWorkspace() {
           />
         </label>
         <label className="playground-field">
-          <span>
-            Evidence JSON (SPDX 2.3, CycloneDX 1.5/1.6, in-toto Statement v1 / SLSA v1)
-          </span>
+          <span>SBOM JSON (CycloneDX 1.5)</span>
           <textarea
-            value={evidenceText}
-            onChange={(event) => setEvidenceText(event.target.value)}
+            value={sbomText}
+            onChange={(event) => setSbomText(event.target.value)}
             rows={10}
             spellCheck={false}
-            aria-label="Evidence JSON"
-            placeholder="Paste supported JSON object or array…"
+            aria-label="SBOM JSON"
+          />
+        </label>
+        <label className="playground-field">
+          <span>Provenance JSON (in-toto Statement v1 / SLSA v1)</span>
+          <textarea
+            value={provenanceText}
+            onChange={(event) => setProvenanceText(event.target.value)}
+            rows={10}
+            spellCheck={false}
+            aria-label="Provenance JSON"
+            placeholder="Remove this document to explore missing provenance…"
           />
         </label>
         <label className="playground-field">
@@ -164,9 +270,13 @@ export function PlaygroundWorkspace() {
           />
         </label>
       </div>
+
       <div className="playground-actions">
         <button type="button" onClick={() => void runAssessment()} disabled={busy}>
           {busy ? "Assessing locally…" : "Run local assessment"}
+        </button>
+        <button type="button" className="secondary-action" onClick={() => loadScenario("aligned")}>
+          Reset scenario
         </button>
         <span>No network · No credentials · No uploads</span>
       </div>
@@ -179,7 +289,7 @@ export function PlaygroundWorkspace() {
         <div className="playground-results" aria-live="polite">
           <div className="playground-result-heading">
             <div>
-              <p className="eyebrow">ASSESSMENT RESULT</p>
+              <p className="eyebrow">ASSESSMENT RESULT · COMPUTED FROM CURRENT INPUTS</p>
               <h3>Policy outcome: {report.assessment.policy.status}</h3>
             </div>
             <button type="button" onClick={downloadReport}>
@@ -187,13 +297,35 @@ export function PlaygroundWorkspace() {
             </button>
           </div>
           <p>
-            SHA-256: <code>{report.assessment.subject.digests[0].value}</code>
+            Artifact SHA-256: <code>{report.assessment.subject.digests[0].value}</code>
           </p>
           <p>
             Evidence: {report.assessment.evidence.length} · Checks:{" "}
             {report.assessment.checks.length} · Cryptographic verification: not
             performed
           </p>
+          <h4>Evidence assessment</h4>
+          {report.assessment.evidence.length ? (
+            <ul>
+              {report.assessment.evidence.map((item) => (
+                <li key={item.id}>
+                  <strong>{item.id}</strong> — {item.format} {item.format_version ?? ""}
+                  : {item.status}; subject binding: {item.subject_binding}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p>No evidence documents were supplied.</p>
+          )}
+          <h4>Engine findings</h4>
+          <ul>
+            {report.assessment.checks.map((check) => (
+              <li key={check.id}>
+                <strong>{check.reason_code}</strong> — {check.status}: {check.message}
+              </li>
+            ))}
+          </ul>
+          <h4>Policy rules</h4>
           <ul>
             {report.assessment.policy.rules.map((rule) => (
               <li key={rule.id}>
