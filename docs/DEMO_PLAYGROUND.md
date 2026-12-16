@@ -1,6 +1,6 @@
 # SupplyLens — Execution Boundary and Demo Playground
 
-**Status:** Product/architecture design for the MVP  
+**Status:** Implemented capability boundary and roadmap notes  
 **Related documents:** [Product specification](PRODUCT_SPEC.md), [Technical architecture](ARCHITECTURE.md)  
 **Scope:** Define which results are genuinely computed, which require native cryptographic verification, and which are illustrative in the GitHub Pages playground.
 
@@ -8,8 +8,8 @@
 
 SupplyLens has two execution environments with deliberately different capabilities:
 
-1. **Native execution (Python library, CLI and optional local API):** performs artifact hashing, supported evidence parsing and validation, subject binding, supported cryptographic verification using established libraries, and policy evaluation.
-2. **Static browser execution (GitHub Pages):** performs real SHA-256 hashing, supported-subset JSON validation, evidence-to-artifact digest matching and policy evaluation on visitor-controlled inputs. It does not perform native Sigstore trust verification. Any signature-verification story shown in this environment is a clearly marked simulation or a static explanatory fixture.
+1. **Python package (current implementation):** provides an in-memory domain/application pipeline, supported-subset evidence adapters, digest-value normalization/correlation, deterministic policy evaluation and report serialization. It does not currently hash artifact files or implement a Sigstore verifier. The CLI currently exposes only `--version` and `info`; an operational local HTTP API is not implemented.
+2. **Static browser execution (GitHub Pages):** performs real SHA-256 hashing with Web Crypto, supported-subset JSON checks, evidence-to-artifact digest matching and deterministic demo-policy evaluation on visitor-controlled inputs. It does not perform native Sigstore trust verification. The current signature controls are illustrative UI state only and do not participate in the assessment.
 
 The interface and report must make the execution mode visible. A result from the browser demo must never be mistaken for a native cryptographic verification.
 
@@ -28,23 +28,59 @@ Do not use the unqualified word "verified" for a browser demo signature result.
 
 ## 2. Execution capability matrix
 
-| Capability | Browser playground (GitHub Pages) | Python library / CLI | Optional local API |
+| Capability | Browser playground (current) | Python package (current) | CLI / local API (current) |
 |---|---|---|---|
-| Read visitor-selected artifact bytes | Yes, locally in browser | Yes, local file/stream | Yes, bounded upload or configured local workspace |
-| Compute SHA-256 | **Real computation** with Web Crypto API | **Real computation** with standard/maintained crypto implementation | Same Python core |
-| Compare provided digest to computed digest | Yes | Yes | Yes |
-| Parse JSON evidence | Yes, bounded supported subset | Yes, supported parser/adapters | Same Python core |
-| Validate supported SPDX/CycloneDX structure | Supported demo subset only | Documented native supported subset | Same Python core |
-| Parse supported SLSA/in-toto statements | Limited demo subset for structural/subject claims | Documented native supported subset | Same Python core |
-| Bind SBOM/provenance subject to artifact | **Real digest comparison** | **Real digest comparison** | Same Python core |
-| Evaluate visitor-selected declarative policy | **Real deterministic evaluation** over computed findings | Real evaluation | Same Python core |
-| Verify Sigstore signature and certificate chain | **No** | **Yes**, for supported bundle/profile | Same Python core |
-| Verify signer identity and issuer against trust config | No; display fields only as untrusted claims | Yes, as part of supported native verification | Same Python core |
-| Check transparency-log inclusion / trusted roots | No | Only when supported and configured; otherwise explicit not-checked/unsupported | Same Python core |
-| Fetch registries, trust roots or remote evidence | No implicit fetching | Disabled by default; future explicit bounded option only | Disabled by default |
-| Export JSON report | Yes; demo-scoped report with capability metadata | Yes; canonical native report | Yes |
+| Read visitor-selected artifact bytes | **Yes**, local File API or editable UTF-8 text | No artifact-file adapter in the current pipeline | CLI has no assessment command; no local API |
+| Compute SHA-256 from artifact bytes | **Yes**, Web Crypto `crypto.subtle.digest` | No; the domain `Digest` value object validates/normalizes a supplied digest and does not hash bytes | Not available |
+| Parse and validate evidence JSON | **Yes**, limited TypeScript demo subset | **Yes**, supported Python SPDX/CycloneDX/in-toto/SLSA adapters | No assessment entry point |
+| Bind evidence subject to artifact | **Yes**, compares extracted evidence SHA-256 to the digest computed from the actual browser artifact bytes | **Yes**, correlates normalized digest values supplied in the in-memory assessment payload; does not establish that a digest came from the artifact bytes | Not available |
+| Evaluate declarative policy | **Yes**, constrained browser policy evaluator over browser findings | **Yes**, pure deterministic policy evaluator over normalized facts | No assessment command/API |
+| Native signature or certificate-chain verification | **No** | **Not implemented** | **Not available** |
+| Authenticate signer identity / issuer | **No**; editable identity is illustrative text only | **Not implemented** | **Not available** |
+| Verify transparency-log inclusion / trusted roots | **No** | **Not implemented** | **Not available** |
+| Fetch registries, trust roots or remote evidence | No; assessment uses current browser inputs | No network verifier in current implementation | No service exists |
+| Export assessment JSON | **Yes**, browser-demo report explicitly says crypto was not performed | Report serialization library exists for normalized domain assessments | No CLI report command/API |
 
 A feature marked "Yes" is still subject to the supported-format matrix and input limits. The demo subset must not be presented as complete conformance to a standard.
+
+
+## 2.1 What is implemented in this repository revision
+
+The table above describes the code that exists today, not the intended end-state architecture. The following details are deliberately explicit so that a static demo or a Python domain object is not mistaken for an end-to-end native verifier.
+
+### Browser engine: real operations
+
+The browser workbench calls `assessBrowserInputWithTrace()` from `apps/web/src/features/playground/engine.ts`. For each run it:
+
+1. Reads the selected local `File` with `File.arrayBuffer()`, or encodes the editable artifact text as UTF-8 bytes.
+2. Computes SHA-256 from those bytes using the browser Web Crypto API (`crypto.subtle.digest`).
+3. Parses the supplied SBOM and provenance JSON and checks only the explicitly implemented TypeScript subset.
+4. Extracts supported SHA-256 subject values and compares them with the digest computed in step 2.
+5. Evaluates the constrained policy rules against those computed evidence findings.
+6. Builds a browser-demo report and ordered execution trace from that same run.
+
+The current interactive evidence inputs are one CycloneDX SBOM editor and one SLSA/in-toto provenance editor. The generated payments-api examples are educational fixtures: names, component metadata, builder URL, build type, serial number and provenance claims are representative placeholders, not evidence from a real build or publisher. Their subject digest is calculated for the current sample bytes so visitors can exercise genuine digest matching. The digest-mismatch scenario deliberately inserts a fixed incorrect digest. Editing a fixture does not turn its claims into authenticated facts.
+
+The browser enforces a 25 MB artifact limit, a 2 MB per-evidence-document limit, a 256 KB policy limit, and a maximum of 100 policy rules. The current workspace supplies at most two evidence documents (SBOM and provenance); the engine also has a 100-document boundary. Web Crypto must be available in the browser context. If it is unavailable or fails, the assessment reports an error; no fallback or fabricated digest is used.
+
+### Python package: real operations and current gaps
+
+The Python package currently provides:
+- immutable domain values and validation for artifact/evidence/policy facts;
+- supported-subset JSON adapters for SPDX 2.3, CycloneDX 1.5/1.6 and supported in-toto/SLSA provenance structures;
+- digest normalization and comparison between supplied artifact and evidence digest values;
+- deterministic in-memory processing transitions and policy evaluation;
+- versioned report projection and canonical JSON serialization.
+
+Important distinction: the current Python `Digest` value object validates a digest string; it does not calculate a digest from file bytes. The current application pipeline accepts normalized mappings containing digest values and correlates them. It is not yet a file-reading artifact assessment service. The Python evidence adapters mark authenticity as `not_evaluated`; they do not verify signatures.
+
+The current CLI only provides `--version` and `info`. It does not expose an `assess` command. There is no implemented local HTTP API, remote verifier service, hosted backend, database, registry integration or trust-root retrieval service in this revision.
+
+### Signature demonstration: UI only
+
+The controls labelled “Show simulated signature status”, “Demo signer identity” and “Simulated bundle state” are teaching controls. Their values are not evidence documents, are not passed to the browser assessment engine, do not alter policy results, and are not included as cryptographic findings in the current report. The adjacent boundary explanation is authoritative: signature presence, signer identity and bundle state are illustrative only.
+
+No browser operation verifies a signature, certificate chain, Fulcio identity, issuer, Rekor inclusion proof, checkpoint or trusted root. The current Python package also has no implemented Sigstore verifier or verifier dependency. Therefore **native cryptographic verification is not currently available in this repository revision**; it is an architectural target, not a feature visitors can invoke today.
 
 ## 3. Browser playground: actual computation
 
@@ -53,28 +89,23 @@ A feature marked "Yes" is still subject to the supported-format matrix and input
 - Visitor selects a local file or enters sample bytes/text in an editor.
 - The browser reads the selected bytes via the File API and computes SHA-256 with `crypto.subtle.digest("SHA-256", bytes)`.
 - The digest displayed in the UI is the computed digest, not a visitor-supplied claim.
-- If the visitor also supplies an expected digest, compare it to the computed digest and show an explicit match/mismatch result.
+- Compare the computed artifact digest with SHA-256 subject values extracted from the supplied supported evidence.
 - The artifact bytes remain in browser memory; do not upload them to a server.
 - Enforce a documented maximum file size and handle unsupported browser crypto contexts gracefully.
 
 ### 3.2 Evidence parsing and validation
 
-The playground accepts JSON evidence from text editors or local files and validates only the explicitly supported demo subset.
+The current browser workbench accepts JSON evidence in text editors and validates only the explicitly supported demo subset. Local file selection is currently provided for the artifact, not for SBOM or provenance documents.
 
-Supported interactive inputs for the first playground:
+Current browser workbench inputs:
 
-- A compact CycloneDX JSON SBOM example (component inventory and metadata).
-- A compact SPDX JSON example (document/package identity and supported checksums).
-- An in-toto Statement-shaped provenance example with a supported SLSA predicate subset.
-- A simple SupplyLens policy document using the demo policy schema.
+- A compact CycloneDX 1.5 SBOM example (component metadata and SHA-256 subject digest).
+- An in-toto Statement v1 with the SLSA provenance v1 predicate subset.
+- A constrained SupplyLens policy document. The browser evaluator currently supports `evidence.required`, `digest.match`, `schema.valid`, `provenance.present` and `issuer.identity`; the issuer rule deliberately returns `unknown` because no identity is authenticated.
 
-For each document, show:
-- detected format and version (or "unknown");
-- JSON parse outcome;
-- supported-subset validation outcome;
-- fields actually interpreted;
-- unsupported or ignored fields;
-- subject digest, if present.
+SPDX 2.3 is supported by the Python evidence adapter, but it is not currently exposed as an interactive browser input.
+
+The execution trace and assessment report expose the detected evidence format, supported-subset validation status, subject-binding status and available diagnostic codes. The current UI does not provide a complete field-by-field schema diff or a listing of every ignored field.
 
 A successful JSON parse is not a successful schema validation. A valid document is not automatically bound to the selected artifact.
 
@@ -103,7 +134,7 @@ The visitor can edit the policy through constrained controls and/or a JSON edito
 
 Policy outcomes are computed from the actual current findings. Missing evidence is not silently treated as success. The policy evaluator must preserve the difference between `failed`, `missing`, `unknown`, `unsupported` and `not_applicable`.
 
-## 4. Simulated signature scenarios
+## 4. Simulated signature scenarios (design target; current controls are UI-only)
 
 The playground may teach the native verification workflow using pre-authored, clearly labeled scenarios:
 
@@ -196,9 +227,9 @@ Required browser report metadata:
 
 The example is illustrative; the final JSON Schema must define the exact shape. Include the computed digest, evidence parse/validation/binding statuses, policy and per-rule explanations, scenario/simulation flags, supported-subset limitations and a timestamp only if the product accepts non-deterministic metadata. Do not include raw artifact bytes by default. Do not include secrets or claim a native verification.
 
-## 6. Native backend and CLI: cryptographic verification boundary
+## 6. Future native verifier: cryptographic verification boundary (not implemented)
 
-Native execution is the authoritative path for supported cryptographic checks.
+The following is the intended native-verifier design, not an available feature in the current repository revision. No native Sigstore verifier, assessment CLI command or local API is implemented yet.
 
 ### Native verification responsibilities
 
@@ -244,9 +275,7 @@ flowchart TD
     SHA --> Bind[Digest subject binding]
     JSON --> Bind
     Bind --> Policy[Deterministic demo policy evaluator]
-    Sim[Fixed signature teaching fixtures] --> Label[Simulated / not checked]
     Policy --> Report[Browser-demo JSON report]
-    Label --> Report
     Report --> Download[Download locally]
     NativeUser[Local user / CI] --> CLI[Python CLI]
     NativeUser --> API[Optional loopback API]
@@ -261,12 +290,12 @@ flowchart TD
 
 There is no arrow from the browser playground to the native API in the default Pages workflow. The browser demo is self-contained and cannot delegate cryptographic verification to a hidden hosted service.
 
-## 8. Report compatibility and provenance of results
+## 8. Report compatibility and provenance of results (contract requirements)
 
-Every report must identify its execution environment and capability boundary.
+Every report must identify its execution environment and capability boundary. The browser report currently declares `execution_mode: "browser_demo"` and `cryptographic_verification: "not_performed"`.
 
-- Native report: `execution_mode: "native"`, tool version, report schema version, policy version, verifier/library version and trust profile reference (not secret contents).
-- Browser report: `execution_mode: "browser_demo"`, demo engine version, `cryptographic_verification: "not_performed"`, supported-subset limitations and simulation flags.
+- Planned native report: `execution_mode: "native"`, tool version, report schema version, policy version, verifier/library version and trust profile reference (not secret contents). The current CLI does not produce native assessment reports.
+- Browser report: `execution_mode: "browser_demo"`, `cryptographic_verification: "not_performed"` and supported-subset limitations. The current signature-demo controls are UI-only and are not serialized as findings or simulation flags.
 - Reports must not be interchangeable without retaining this discriminator.
 - A downstream consumer must be able to reject browser-demo reports where native verification is required.
 - Never represent a simulated finding as a native `verified` check.
@@ -283,7 +312,22 @@ Every report must identify its execution environment and capability boundary.
 - Use bundled fixtures and avoid external scripts/CDNs in the critical execution path.
 - If Web Crypto is unavailable, show an actionable unsupported-runtime message; never substitute an unverified digest.
 
-## 10. Acceptance criteria
+## 10. Automated browser validation and screenshot evidence
+
+The repository runs the production Vite build under the configured `/supplylens-preview/` base path before launching Playwright. The browser workflow checks:
+
+- keyboard reachability of the skip link and accessible names for the form controls;
+- keyboard activation of scenario selection, execution-stage navigation and trace reset;
+- axe-core WCAG 2.0/2.1 A/AA rules on the rendered assessment view at 320, 375, 430, 768, 1024 and 1440 CSS pixels;
+- horizontal overflow at each of those viewport widths;
+- the complete visitor journey, report export, malformed and missing evidence, replay determinism, and local-only operation;
+- continued assessment and JSON export after the already-loaded page is switched offline.
+
+Each viewport test writes a full-page PNG to Playwright's `test-results` output directory. The `Browser accessibility and responsive checks` GitHub Actions job uploads `test-results/` and `playwright-report/` as the `playground-browser-evidence` artifact (14-day retention), including screenshots and failure diagnostics. Screenshots are generated from the production build on every CI run rather than committed as brittle binary snapshots.
+
+The `Application quality gates` job runs `npm run check`, which includes formatting checks, lint, Python and TypeScript type checks, Vitest/Pytest and production builds. The accessibility job separately installs pinned Playwright and axe dependencies, installs Chromium and executes `apps/web/playwright.config.ts`.
+
+## 11. Acceptance criteria
 
 The playground design is ready for implementation when all criteria below can be verified:
 
@@ -294,14 +338,14 @@ The playground design is ready for implementation when all criteria below can be
 - [ ] A visitor can modify policy rules and observe updated per-rule results and explanations.
 - [ ] Missing evidence never silently passes a required rule.
 - [ ] Signature scenarios are labeled simulated and never show native cryptographic `verified`.
-- [ ] The UI states that native Sigstore verification is available only through the supported Python backend/CLI.
+- [ ] The UI clearly states that native Sigstore verification is not implemented in the current repository revision; any future verifier must be a separate, explicitly configured capability.
 - [ ] The visitor can export the current assessment as JSON with execution mode and limitations.
 - [ ] Core demo operation requires no API key, account, backend or upload.
 - [ ] No artifact/evidence content is sent over the network during the assessment.
 - [ ] Input limits and malformed-input handling are tested.
 - [ ] Browser and native reports cannot be confused because execution mode is explicit.
 
-## 11. Implementation sequence
+## 12. Implementation sequence
 
 1. Define a shared, versioned demo report schema and reason-code vocabulary.
 2. Implement browser SHA-256 and artifact input with limits.

@@ -111,7 +111,14 @@ export async function sha256(bytes: ArrayBuffer | Uint8Array): Promise<Digest> {
     bytes instanceof Uint8Array
       ? (new Uint8Array(bytes).buffer as ArrayBuffer)
       : bytes.slice(0);
-  const hash = await globalThis.crypto.subtle.digest("SHA-256", input);
+  let hash: ArrayBuffer;
+  try {
+    hash = await globalThis.crypto.subtle.digest("SHA-256", input);
+  } catch (error) {
+    const detail =
+      error instanceof Error ? error.message : "unknown Web Crypto failure";
+    throw new Error(`WEB_CRYPTO_FAILED: SHA-256 computation failed (${detail}).`);
+  }
   return {
     algorithm: "sha256",
     value: Array.from(new Uint8Array(hash), (byte) =>
@@ -589,7 +596,8 @@ export function evaluatePolicy(
           rule,
           "unknown",
           "ISSUER_AUTHENTICITY_NOT_VERIFIED",
-          "Browser demo cannot cryptographically verify issuer identity; a claim in evidence is not proof.",
+          "Browser demo cannot cryptographically verify issuer identity; " +
+            "a claim in evidence is not proof.",
         );
       default:
         throw new Error("POLICY_REQUIREMENT_UNSUPPORTED");
@@ -611,12 +619,47 @@ export function evaluatePolicy(
   return { status, rules: results };
 }
 
-export async function assessBrowserInput(input: {
+export interface ExecutionTraceEvent {
+  sequence: number;
+  stage:
+    | "input-validation"
+    | "artifact-digest"
+    | "evidence-validation"
+    | "subject-binding"
+    | "policy-evaluation"
+    | "policy-rule"
+    | "report-generation";
+  status: Outcome;
+  label: string;
+  detail: string;
+  subject_id?: string;
+  reason_code?: string;
+}
+
+export interface BrowserAssessmentExecution {
+  report: BrowserAssessment;
+  trace: ExecutionTraceEvent[];
+}
+
+export interface BrowserAssessmentInput {
   artifactName: string;
   artifactBytes: ArrayBuffer | Uint8Array;
   evidence: Array<{ id: string; json: string }>;
   policy: { id: string; version: string; rules: PolicyRule[] };
-}): Promise<BrowserAssessment> {
+}
+
+/**
+ * Runs the browser assessment once and returns both the unchanged report
+ * contract and an ordered trace derived from the exact domain results.
+ */
+export async function assessBrowserInputWithTrace(
+  input: BrowserAssessmentInput,
+): Promise<BrowserAssessmentExecution> {
+  const trace: ExecutionTraceEvent[] = [];
+  const record = (event: Omit<ExecutionTraceEvent, "sequence">): void => {
+    trace.push({ sequence: trace.length + 1, ...event });
+  };
+
   if (!nonEmpty(input.artifactName)) throw new Error("ARTIFACT_NAME_REQUIRED");
   if (!nonEmpty(input.policy.id) || !nonEmpty(input.policy.version)) {
     throw new Error("POLICY_IDENTITY_INVALID");
@@ -661,11 +704,77 @@ export async function assessBrowserInput(input: {
     if (evidenceIds.has(item.id)) throw new Error("EVIDENCE_ID_DUPLICATE");
     evidenceIds.add(item.id);
   }
+  record({
+    stage: "input-validation",
+    status: "passed",
+    label: "Assessment inputs validated",
+    detail:
+      "Artifact, evidence collection, identifiers, rule IDs and input limits passed boundary checks.",
+  });
+
   const artifactDigest = await sha256(input.artifactBytes);
+  record({
+    stage: "artifact-digest",
+    status: "passed",
+    label: "Artifact SHA-256 calculated",
+    detail: `Computed SHA-256 ${artifactDigest.value} from ${input.artifactBytes.byteLength} artifact bytes using Web Crypto.`,
+    subject_id: input.artifactName,
+    reason_code: "ARTIFACT_SHA256_COMPUTED",
+  });
+
   const evidence = input.evidence.map((item) =>
     parseEvidence(item.id, item.json, artifactDigest),
   );
+  for (const item of stable(evidence, (entry) => entry.id)) {
+    record({
+      stage: "evidence-validation",
+      status: item.status,
+      label: `${item.id} · ${item.format} validation`,
+      detail:
+        item.diagnostics.join("; ") ||
+        "Supported evidence structure passed validation.",
+      subject_id: item.id,
+      reason_code: item.diagnostics[0] ?? "EVIDENCE_VALIDATED",
+    });
+    record({
+      stage: "subject-binding",
+      status: item.subjectBinding,
+      label: `${item.id} · subject digest binding`,
+      detail:
+        item.subjectBinding === "passed"
+          ? "Evidence subject digest matches the locally computed artifact digest."
+          : item.subjectBinding === "failed"
+            ? "Evidence subject digest does not match the locally computed artifact digest."
+            : item.subjectBinding === "missing"
+              ? "Evidence contains no supported SHA-256 subject digest."
+              : "Evidence subject relationship could not be established.",
+      subject_id: item.id,
+      reason_code:
+        item.diagnostics.find(
+          (code) => code.includes("DIGEST") || code.includes("SUBJECT"),
+        ) ?? "SUBJECT_BINDING_" + item.subjectBinding.toUpperCase(),
+    });
+  }
+
   const evaluation = evaluatePolicy(input.policy.rules, evidence);
+  record({
+    stage: "policy-evaluation",
+    status: evaluation.status,
+    label: "Release policy evaluated",
+    detail: `Evaluated ${evaluation.rules.length} configured rules using the validated evidence results.`,
+    subject_id: input.policy.id,
+  });
+  for (const rule of evaluation.rules) {
+    record({
+      stage: "policy-rule",
+      status: rule.status,
+      label: `${rule.id} · ${rule.status}`,
+      detail: rule.explanation,
+      subject_id: rule.id,
+      reason_code: rule.reasonCode,
+    });
+  }
+
   const checks = evidence.map((item) => ({
     id: `evidence-${item.id}`,
     kind: "evidence_validation",
@@ -679,9 +788,10 @@ export async function assessBrowserInput(input: {
     status: "not_applicable" as Outcome,
     reason_code: "CRYPTOGRAPHIC_VERIFICATION_NOT_PERFORMED",
     message:
-      "Browser demo does not perform native signature, certificate-chain or transparency-log verification.",
+      "Browser demo does not perform native signature, certificate-chain or " +
+      "transparency-log verification.",
   });
-  return {
+  const report: BrowserAssessment = {
     schema_version: "1",
     execution_mode: "browser_demo",
     cryptographic_verification: "not_performed",
@@ -711,10 +821,29 @@ export async function assessBrowserInput(input: {
       },
     },
     limitations: [
-      "browser_demo performs local SHA-256 and supported-subset structural validation only",
-      "native Sigstore, signature, certificate-chain and transparency-log verification was not performed",
+      "browser_demo performs local SHA-256 and supported-subset " +
+        "structural validation only",
+      "native Sigstore, signature, certificate-chain and transparency-log " +
+        "verification was not performed",
       "issuer identity claims are not authenticated in browser_demo",
       "unsupported evidence formats, versions and predicates are not treated as valid",
     ],
   };
+  record({
+    stage: "report-generation",
+    status: "passed",
+    label: "Assessment report assembled",
+    detail:
+      "Generated the existing assessment-report-v1 shape from the completed domain evaluation.",
+    subject_id: report.assessment.id,
+  });
+  return { report, trace };
+}
+
+/** Backwards-compatible report-only API; report semantics remain unchanged. */
+export async function assessBrowserInput(
+  input: BrowserAssessmentInput,
+): Promise<BrowserAssessment> {
+  const execution = await assessBrowserInputWithTrace(input);
+  return execution.report;
 }

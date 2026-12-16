@@ -4,7 +4,7 @@ The browser application lives in `apps/web` and uses React, TypeScript and Vite.
 
 ## Requirements and setup
 
-- Node.js 22.12.0 or newer
+- Node.js 22.13.0 or newer
 - npm 10.9.0 or newer
 
 From the repository root:
@@ -28,7 +28,7 @@ npm run build
 npm run check
 ```
 
-The frontend uses Prettier for formatting, ESLint with the TypeScript and React Hooks recommended rules for linting, TypeScript strict mode for static checks, and Vitest for unit/component-render smoke tests. The Python package uses Ruff, mypy and pytest. The production build command builds both the static frontend and the Python source distribution/wheel.
+The frontend uses Prettier for formatting, ESLint with the TypeScript and React Hooks recommended rules for linting, TypeScript strict mode for static checks, and Vitest for unit/component-render tests. Browser journeys run with Playwright and axe-core; CI checks keyboard navigation, the local assessment flow, digest changes, evidence mismatch, invalid input, JSON report export, external-request isolation, offline interaction and six responsive viewports. CI uploads desktop/mobile screenshots and Playwright diagnostics as `playground-browser-evidence` for 14 days. Run the browser suite locally after installing its pinned CI tooling with `npm install --no-save --package-lock=false @playwright/test@1.57.0 @axe-core/playwright@4.10.2`, then install Chromium with `npx playwright install chromium` and run `npx playwright test --config apps/web/playwright.config.ts`. The Python package uses Ruff, mypy and pytest. The production build command builds both the static frontend and the Python source distribution/wheel. To verify a repository-style Pages path, run `VITE_BASE_PATH=/supplylens-preview/ npm run build:web`; the Playwright configuration builds that production variant and serves it under `/supplylens-preview/`, checking the app journey and every generated entry/style asset URL. The deployment workflow uses `/test/` for this repository and deploys `apps/web/dist` from `main`. Before the first deployment, enable **Settings → Pages → Build and deployment → Source: GitHub Actions**; the workflow intentionally does not alter repository settings.
 
 ## Product name and GitHub Pages base path
 

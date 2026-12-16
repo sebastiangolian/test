@@ -35,4 +35,14 @@ describe("normalizeBasePath", () => {
   it("rejects protocol-relative paths", () => {
     expect(() => normalizeBasePath("//example.com/")).toThrow(/absolute path/);
   });
+
+  it.each([
+    "/../outside",
+    "/nested/../outside",
+    "/assets?x=1",
+    "/assets#section",
+    "/assets\\path",
+  ])("rejects unsafe path %s", (path) => {
+    expect(() => normalizeBasePath(path)).toThrow(/safe absolute path/);
+  });
 });
