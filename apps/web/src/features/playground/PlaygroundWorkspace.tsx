@@ -68,7 +68,7 @@ const DEFAULT_POLICY = JSON.stringify(
   2,
 );
 
-type Scenario = "aligned" | "digest-mismatch" | "missing-provenance";
+type Scenario = "aligned" | "digest-mismatch" | "missing-provenance" | "custom";
 
 const SCENARIOS: Array<{ id: Scenario; label: string; description: string }> = [
   {
@@ -187,7 +187,7 @@ export function PlaygroundWorkspace() {
         is uploaded; signature and issuer authenticity are not verified here.
       </p>
 
-      <div className="scenario-picker" aria-label="Release assessment scenarios">
+      <div className="scenario-picker" role="group" aria-label="Release assessment scenarios">
         <p className="scenario-picker-label">Start with a deterministic scenario</p>
         <div className="scenario-options">
           {SCENARIOS.map((item) => (
@@ -203,7 +203,7 @@ export function PlaygroundWorkspace() {
           ))}
         </div>
         <p className="scenario-description">
-          {SCENARIOS.find((item) => item.id === scenario)?.description}
+          {scenario === "custom"\n            ? "Custom inputs — run the assessment to compute fresh findings from your edits."\n            : SCENARIOS.find((item) => item.id === scenario)?.description}
         </p>
       </div>
 
@@ -212,7 +212,7 @@ export function PlaygroundWorkspace() {
           <span>Artifact name</span>
           <input
             value={artifactName}
-            onChange={(event) => setArtifactName(event.target.value)}
+            onChange={(event) => {\n              setArtifactName(event.target.value);\n              setScenario("custom");\n            }}
             aria-label="Artifact name"
           />
         </label>
@@ -224,7 +224,7 @@ export function PlaygroundWorkspace() {
             onChange={(event) => {
               const file = event.target.files?.[0] ?? null;
               setArtifactFile(file);
-              if (file) setArtifactName(file.name);
+              if (file) setArtifactName(file.name);\n              setScenario("custom");
             }}
             aria-label="Select local artifact file"
           />
@@ -233,7 +233,7 @@ export function PlaygroundWorkspace() {
           <span>Or artifact content (UTF-8 demo bytes)</span>
           <textarea
             value={artifactText}
-            onChange={(event) => setArtifactText(event.target.value)}
+            onChange={(event) => {\n              setArtifactText(event.target.value);\n              if (artifactFile) {\n                setArtifactFile(null);\n                setFileInputVersion((version) => version + 1);\n              }\n              setScenario("custom");\n            }}
             rows={4}
             aria-label="Artifact content"
           />
@@ -242,7 +242,7 @@ export function PlaygroundWorkspace() {
           <span>SBOM JSON (CycloneDX 1.5)</span>
           <textarea
             value={sbomText}
-            onChange={(event) => setSbomText(event.target.value)}
+            onChange={(event) => {\n              setSbomText(event.target.value);\n              setScenario("custom");\n            }}
             rows={10}
             spellCheck={false}
             aria-label="SBOM JSON"
@@ -252,7 +252,7 @@ export function PlaygroundWorkspace() {
           <span>Provenance JSON (in-toto Statement v1 / SLSA v1)</span>
           <textarea
             value={provenanceText}
-            onChange={(event) => setProvenanceText(event.target.value)}
+            onChange={(event) => {\n              setProvenanceText(event.target.value);\n              setScenario("custom");\n            }}
             rows={10}
             spellCheck={false}
             aria-label="Provenance JSON"
@@ -263,7 +263,7 @@ export function PlaygroundWorkspace() {
           <span>Policy JSON (version 1, data-only requirements)</span>
           <textarea
             value={policyText}
-            onChange={(event) => setPolicyText(event.target.value)}
+            onChange={(event) => {\n              setPolicyText(event.target.value);\n              setScenario("custom");\n            }}
             rows={10}
             spellCheck={false}
             aria-label="Policy JSON"
