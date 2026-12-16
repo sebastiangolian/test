@@ -6,7 +6,7 @@ import {
 } from "./engine";
 
 const ARTIFACT_CONTENT =
-  "SupplyLens demo release v1\\npackage=payments-api\\nversion=2.4.1\\n";
+  "SupplyLens demo release v1\npackage=payments-api\nversion=2.4.1\n";
 const ARTIFACT_DIGEST =
   "104d7689080a65960b3566ddcbaacdd3d9b21cbde12179551116c1d481c86bfc";
 
@@ -105,7 +105,7 @@ export function PlaygroundWorkspace() {
     setScenario(next);
     setArtifactName("payments-api-2.4.1.bin");
     setArtifactText(
-      next === "digest-mismatch" ? `${ARTIFACT_CONTENT}tampered\\n` : ARTIFACT_CONTENT,
+      next === "digest-mismatch" ? `${ARTIFACT_CONTENT}tampered\n` : ARTIFACT_CONTENT,
     );
     setArtifactFile(null);
     setFileInputVersion((version) => version + 1);
