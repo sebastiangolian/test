@@ -1,0 +1,70 @@
+name: Dependency vulnerability scan
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  schedule:
+    - cron: "30 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dependency-vulnerability-scan-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scan:
+    name: Scan npm and uv lockfiles (High/Critical gate)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Go for the pinned OSV-Scanner release
+        uses: actions/setup-go@v6
+        with:
+          go-version: "1.25.5"
+          cache: false
+
+      - name: Install pinned OSV-Scanner
+        run: go install github.com/google/osv-scanner/v2/cmd/osv-scanner@v2.3.8
+
+      - name: Scan committed dependency lockfiles
+        shell: bash
+        run: |
+          set +e
+          osv-scanner scan --format table \
+            --lockfile=package-lock.json \
+            --lockfile=uv.lock \
+            > "$RUNNER_TEMP/osv-scan-report.txt" 2>&1
+          scanner_status=$?
+          set -e
+
+          cat "$RUNNER_TEMP/osv-scan-report.txt"
+
+          if [ "$scanner_status" -gt 1 ]; then
+            echo "::error::OSV-Scanner failed (exit code $scanner_status)."
+            exit "$scanner_status"
+          fi
+
+          python scripts/check_osv_report.py \
+            --report "$RUNNER_TEMP/osv-scan-report.txt" \
+            --scanner-exit-code "$scanner_status"
+
+      - name: Upload vulnerability scan report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dependency-vulnerability-report
+          path: ${{ runner.temp }}/osv-scan-report.txt
+          if-no-files-found: warn
+          retention-days: 14
