@@ -34,7 +34,7 @@
     "preview": "npm run preview --workspace @supplylens/web"
   },
   "devDependencies": {
-    "@eslint/js": "9.39.5",
+    "@eslint/js": "10.0.1",
     "eslint": "9.39.5",
     "eslint-plugin-react-hooks": "7.1.1",
     "globals": "17.15.0",
