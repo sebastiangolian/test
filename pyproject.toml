@@ -29,8 +29,8 @@ addopts = "-ra"
 [dependency-groups]
 dev = [
     "mypy==1.15.0",
-    "pytest==9.1.1",
-    "ruff==0.16.1",
+    "pytest==9.2.0",
+    "ruff==0.17.7",
 ]
 
 [tool.ruff]
