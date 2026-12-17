@@ -8,9 +8,9 @@ import sys
 from pathlib import Path
 
 SUMMARY_PATTERN = re.compile(
-    r"\\((?P<critical>\\d+) Critical, (?P<high>\\d+) High, "
-    r"(?P<medium>\\d+) Medium, (?P<low>\\d+) Low, "
-    r"(?P<unknown>\\d+) Unknown\\)"
+    r"\((?P<critical>\d+) Critical, (?P<high>\d+) High, "
+    r"(?P<medium>\d+) Medium, (?P<low>\d+) Low, "
+    r"(?P<unknown>\d+) Unknown\)"
 )
 
 
