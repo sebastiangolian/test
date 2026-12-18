@@ -87,3 +87,11 @@ jobs:
       - name: Deploy the validated Pages artifact
         id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+
+  smoke:
+    name: Verify the deployed GitHub Pages site
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: deploy
+    permissions:
+      contents: read
+    uses: ./.github/workflows/pages-smoke.yml
